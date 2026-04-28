@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -e
+
+until pg_isready -h "$PGHOST" -U "$PGUSER" -q; do
+  echo "Waiting for PostgreSQL..."
+  sleep 2
+done
+
+bundle exec rails db:prepare
+
+exec "$@"

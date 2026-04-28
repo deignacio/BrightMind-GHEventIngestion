@@ -1,0 +1,62 @@
+# Rails
+/log/*
+!/log/.keep
+/tmp/*
+!/tmp/.keep
+/tmp/pids/*
+!/tmp/pids/.keep
+/tmp/cache/*
+!/tmp/cache/.keep
+/tmp/sockets/*
+!/tmp/sockets/.keep
+/storage/*
+!/storage/.keep
+
+# Bundler
+/.bundle/
+/vendor/bundle/
+Gemfile.lock
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# Test
+/coverage/
+
+# Database
+/db/*.sqlite3
+/db/*.sqlite3-*
+
+# Docker
+/docker/tmp/*
+
+# Node (if using importmap or esbuild)
+/node_modules/
+yarn-error.log
+
+# Credentials
+/config/master.key
+/config/credentials.yml.enc
+
+# Development
+.byebug_history
+.pry_history
