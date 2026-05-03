@@ -28,6 +28,13 @@ gem "solid_cache"
 gem "solid_queue"
 gem "solid_cable"
 
+# Use the AWS SDK for S3 operations
+gem "aws-sdk-s3", "~> 1.170"
+
+# HTTP client for GitHub API integration
+gem "faraday", "~> 2.12"
+gem "faraday-retry", "~> 2.2"
+
 # Reduces boot times through caching; required in config/boot.rb
 gem "bootsnap", require: false
 

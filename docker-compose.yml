@@ -1,5 +1,20 @@
 name: brightmind-gh-event-ingestion
 
+x-app-env: &app-env
+  DATABASE_URL: postgres://brightmind:brightmind@db:5432/brightmind_development
+  PGHOST: db
+  PGUSER: brightmind
+  PGPASSWORD: brightmind
+  PGDATABASE: brightmind_development
+  RAILS_ENV: development
+  RAILS_LOG_TO_STDOUT: "1"
+  AWS_ENDPOINT_URL: http://localstack:4566
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  S3_EVENTS_BUCKET: brightmind-ghevents-development
+  S3_ASSETS_BUCKET: brightmind-gheventassets-development
+
 networks:
   app_net:
     driver: bridge
@@ -26,21 +41,47 @@ services:
       retries: 10
       start_period: 10s
 
+  localstack:
+    image: localstack/localstack:4
+    environment:
+      SERVICES: s3
+      DEFAULT_REGION: us-east-1
+      LOCALSTACK_HOST: localstack
+    ports:
+      - "4566:4566"
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
   web:
     build: .
     command: bundle exec rails server -b 0.0.0.0 -p 3000
     environment:
-      DATABASE_URL: postgres://brightmind:brightmind@db:5432/brightmind_development
-      PGHOST: db
-      PGUSER: brightmind
-      PGPASSWORD: brightmind
-      PGDATABASE: brightmind_development
-      RAILS_ENV: development
-      RAILS_LOG_TO_STDOUT: "1"
+      <<: *app-env
     ports:
       - "3000:3000"
     depends_on:
       db:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    networks:
+      - app_net
+
+  worker:
+    build: .
+    command: bundle exec rake solid_queue:start
+    environment:
+      <<: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      localstack:
         condition: service_healthy
     networks:
       - app_net
