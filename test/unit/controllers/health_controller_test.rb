@@ -1,4 +1,4 @@
-require "test_helper"
+require_relative "../../unit_test_helper"
 
 class HealthControllerTest < ActionDispatch::IntegrationTest
   test "GET /health returns 200" do

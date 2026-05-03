@@ -85,3 +85,37 @@ services:
         condition: service_healthy
     networks:
       - app_net
+
+  test-unit:
+    build: .
+    profiles: ["test"]
+    command: bin/rails test test/unit
+    environment:
+      <<: *app-env
+      RAILS_ENV: test
+      DATABASE_URL: postgres://brightmind:brightmind@db:5432/brightmind_test
+      PGDATABASE: brightmind_test
+    depends_on:
+      db:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    networks:
+      - app_net
+
+  test-integration:
+    build: .
+    profiles: ["test"]
+    command: bin/rails test test/integration
+    environment:
+      <<: *app-env
+      RAILS_ENV: test
+      DATABASE_URL: postgres://brightmind:brightmind@db:5432/brightmind_test
+      PGDATABASE: brightmind_test
+    depends_on:
+      db:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    networks:
+      - app_net

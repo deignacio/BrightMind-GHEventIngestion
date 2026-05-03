@@ -183,6 +183,95 @@ In the fullness of time, this strategy will work, but in practice, there will be
 - Operational instrumentation, alarming (typically done in another system)
 - Business metrics
 
+## Ingestion Workflow Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    participant Dispatcher as SolidQueue Dispatcher
+    participant PollJob as PollGithubEventsJob
+    participant Client as GithubApiClient
+    participant GitHub as GitHub API
+    participant IngestJob as IngestPushEventJob
+    participant ActorJob as FetchActorJob
+    participant RepoJob as FetchRepositoryJob
+    participant SaveJob as SavePushEventJob
+    participant S3
+    participant PG as PostgreSQL
+
+    Note over Dispatcher,PollJob: Recurring task — every 3 min (config/recurring.yml)
+    Dispatcher->>+PollJob: perform
+
+    loop pages 1..3
+        PollJob->>+Client: get_events(page:, etag:)
+        Client->>+GitHub: GET /events?page=N [If-None-Match: etag]
+        alt 304 Not Modified
+            GitHub-->>Client: 304 — rate limit budget preserved
+            Note over PollJob: Skip enqueue; workers drain queue with saved budget
+        else 200 OK
+            GitHub-->>-Client: 200 + x-poll-interval + etag
+            Client-->>-PollJob: EventsResponse
+        end
+    end
+
+    Note over PollJob: Filter events where type == "PushEvent"
+
+    loop each PushEvent
+        PollJob-)IngestJob: enqueue(raw_event)
+    end
+
+    PollJob->>+PG: EtagRecord.upsert(endpoint:, etag:)
+    PG-->>-PollJob: ok
+    deactivate PollJob
+
+    Note over IngestJob: Worker picks up job from default queue
+
+    IngestJob->>+S3: put_object — raw_events/PushEvent/YYYY-MM-DD/{created_at}-{id}.json
+    S3-->>-IngestJob: ok
+
+    IngestJob-)ActorJob: enqueue(actor_id:, login:, event_id:)
+    IngestJob-)RepoJob: enqueue(repo_id:, full_name:, event_id:)
+    IngestJob-)SaveJob: enqueue(event_id:, actor_id:, repo_id:, push_id:, ref:, head:, before:)
+
+    Note over ActorJob,RepoJob: Run in parallel on enrichment queue
+
+    alt Actor cache hit
+        ActorJob->>+PG: Actor.exists?(actor_id)
+        PG-->>-ActorJob: true — skip fetch
+    else Actor cache miss
+        ActorJob->>+PG: Actor.exists?(actor_id)
+        PG-->>-ActorJob: false
+        ActorJob->>+Client: get_user(login)
+        Client->>+GitHub: GET /users/:login
+        GitHub-->>-Client: 200 + user JSON
+        Client-->>-ActorJob: actor data
+        ActorJob->>+GitHub: GET avatar_url
+        GitHub-->>-ActorJob: image bytes + Content-Type
+        ActorJob->>+S3: put_object — contributor_avatars/{actor_id}
+        S3-->>-ActorJob: ok
+        ActorJob->>+PG: Actor.upsert(id:, login:, avatar_url:, followers:, following:, ...)
+        PG-->>-ActorJob: ok
+    end
+
+    alt Repository cache hit
+        RepoJob->>+PG: Repository.exists?(repo_id)
+        PG-->>-RepoJob: true — skip fetch
+    else Repository cache miss
+        RepoJob->>+PG: Repository.exists?(repo_id)
+        PG-->>-RepoJob: false
+        RepoJob->>+Client: get_repo(full_name)
+        Client->>+GitHub: GET /repos/:owner/:repo
+        GitHub-->>-Client: 200 + repo JSON
+        Client-->>-RepoJob: repo data
+        RepoJob->>+PG: Repository.upsert(id:, full_name:, name:, forks_count:, watchers_count:, ...)
+        PG-->>-RepoJob: ok
+    end
+
+    Note over SaveJob: Retries with backoff until actor_id + repo_id FK constraints are satisfied
+
+    SaveJob->>+PG: PushEvent.insert(id:, actor_id:, repo_id:, push_id:, ref:, head:, before:, created_at:)
+    PG-->>-SaveJob: ok — or duplicate key → no-op
+```
+
 # Appendices
 Below is related data that is included as a reference and for completeness, but is not required reading to understand the overall design.
 

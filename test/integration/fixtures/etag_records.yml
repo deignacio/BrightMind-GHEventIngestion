@@ -1,0 +1,3 @@
+events_page_1:
+  endpoint: /events?page=1
+  etag: "644b5b0155e6404a9cc4bd9d8b1ae730"

@@ -5,31 +5,10 @@ default: &default
   url: <%= ENV["DATABASE_URL"] %>
 
 development:
-  primary:
-    <<: *default
-  queue:
-    <<: *default
-    schema_dump: false
-  cache:
-    <<: *default
-    schema_dump: false
+  <<: *default
 
 test:
-  primary:
-    <<: *default
-  queue:
-    <<: *default
-    schema_dump: false
-  cache:
-    <<: *default
-    schema_dump: false
+  <<: *default
 
 production:
-  primary:
-    <<: *default
-  queue:
-    <<: *default
-    schema_dump: false
-  cache:
-    <<: *default
-    schema_dump: false
+  <<: *default
