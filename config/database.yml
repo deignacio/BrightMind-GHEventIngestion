@@ -13,9 +13,6 @@ development:
   cache:
     <<: *default
     schema_dump: false
-  cable:
-    <<: *default
-    schema_dump: false
 
 test:
   primary:
@@ -26,9 +23,6 @@ test:
   cache:
     <<: *default
     schema_dump: false
-  cable:
-    <<: *default
-    schema_dump: false
 
 production:
   primary:
@@ -37,8 +31,5 @@ production:
     <<: *default
     schema_dump: false
   cache:
-    <<: *default
-    schema_dump: false
-  cable:
     <<: *default
     schema_dump: false
