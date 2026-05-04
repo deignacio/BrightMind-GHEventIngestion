@@ -44,6 +44,16 @@ ActiveRecord::Schema[8.1].define(version: 0) do
     t.index ["endpoint"], name: "index_etag_records_on_endpoint", unique: true
   end
 
+  create_table "rate_limit_records", force: :cascade do |t|
+    t.string "resource", null: false
+    t.integer "limit", null: false
+    t.integer "remaining", null: false
+    t.integer "reset", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["resource"], name: "index_rate_limit_records_on_resource", unique: true
+  end
+
   create_table "solid_queue_blocked_executions", force: :cascade do |t|
     t.bigint "job_id", null: false
     t.string "queue_name", null: false

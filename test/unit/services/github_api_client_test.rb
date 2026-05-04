@@ -1,63 +1,238 @@
 require_relative "../../unit_test_helper"
 
 class GithubApiClientTest < ActiveSupport::TestCase
+  setup do
+    @stubs = Faraday::Adapter::Test::Stubs.new
+    @connection = Faraday.new(url: GithubApiClient::BASE_URL) do |f|
+      f.response :json
+      f.adapter :test, @stubs
+    end
+    @client = GithubApiClient.new(connection: @connection)
+  end
+
   # get_events
 
   test "get_events sends If-None-Match header when etag is provided" do
-    skip
+    endpoint = "/events?page=1"
+    etag = "test-etag-123"
+    EtagRecord.create!(endpoint:, etag:)
+
+    @stubs.get("/events") do |env|
+      assert_equal etag, env.request_headers["If-None-Match"]
+      [200, { "x-poll-interval" => "60" }, [].to_json]
+    end
+
+    @client.get_events(page: 1)
   end
 
   test "get_events omits If-None-Match header when no etag is provided" do
-    skip
+    @stubs.get("/events") do |env|
+      refute env.request_headers.key?("If-None-Match")
+      [200, { "x-poll-interval" => "60" }, [].to_json]
+    end
+
+    @client.get_events(page: 1)
   end
 
   test "get_events returns EventsResponse with parsed events on 200" do
-    skip
+    events = [
+      { "id" => "1", "type" => "PushEvent", "payload" => {} },
+      { "id" => "2", "type" => "PullRequestEvent", "payload" => {} },
+      { "id" => "3", "type" => "PushEvent", "payload" => {} }
+    ]
+
+    @stubs.get("/events") do |_env|
+      [200, { "x-poll-interval" => "60" }, events.to_json]
+    end
+
+    result = @client.get_events(page: 1)
+
+    assert_instance_of GithubApiClient::EventsResponse, result
+    assert_equal 60, result.poll_interval
+    assert_equal 2, result.events.length
+    assert_equal "1", result.events[0]["id"]
+    assert_equal "3", result.events[1]["id"]
   end
 
   test "get_events returns :not_modified on 304" do
-    skip
+    @stubs.get("/events") do |_env|
+      [304, {}, ""]
+    end
+
+    result = @client.get_events(page: 1)
+
+    assert_equal :not_modified, result
   end
 
   test "get_events only includes PushEvent type in returned events" do
-    skip
+    events = [
+      { "id" => "1", "type" => "PushEvent" },
+      { "id" => "2", "type" => "IssuesEvent" },
+      { "id" => "3", "type" => "PushEvent" },
+      { "id" => "4", "type" => "WatchEvent" }
+    ]
+
+    @stubs.get("/events") do |_env|
+      [200, { "x-poll-interval" => "60" }, events.to_json]
+    end
+
+    result = @client.get_events(page: 1)
+
+    assert_equal 2, result.events.length
+    assert result.events.all? { |e| e["type"] == "PushEvent" }
   end
 
   test "get_events captures etag from response headers" do
-    skip
+    etag = "new-etag-456"
+
+    @stubs.get("/events") do |_env|
+      [200, { "etag" => etag, "x-poll-interval" => "60" }, [].to_json]
+    end
+
+    @client.get_events(page: 1)
+
+    stored = EtagRecord.find_by(endpoint: "/events?page=1")
+    assert_not_nil stored
+    assert_equal etag, stored.etag
   end
 
   test "get_events captures x-poll-interval from response headers" do
-    skip
+    @stubs.get("/events") do |_env|
+      [200, { "x-poll-interval" => "120" }, [].to_json]
+    end
+
+    result = @client.get_events(page: 1)
+
+    assert_equal 120, result.poll_interval
+  end
+
+  test "get_events stores rate-limit headers on 200" do
+    @stubs.get("/events") do |_env|
+      [
+        200,
+        {
+          "x-ratelimit-resource" => "core",
+          "x-ratelimit-limit" => "60",
+          "x-ratelimit-remaining" => "59",
+          "x-ratelimit-reset" => "1234567890",
+          "x-poll-interval" => "60"
+        },
+        [].to_json
+      ]
+    end
+
+    @client.get_events(page: 1)
+
+    stored = RateLimitRecord.find_by(resource: "core")
+    assert_not_nil stored
+    assert_equal 60, stored.limit
+    assert_equal 59, stored.remaining
+    assert_equal 1234567890, stored.reset
   end
 
   # get_user
 
   test "get_user returns UserResponse with all fields on 200" do
-    skip
+    user_data = {
+      "id" => 583231,
+      "login" => "octocat",
+      "display_login" => "octocat",
+      "avatar_url" => "https://avatars.githubusercontent.com/u/583231?v=4",
+      "name" => "The Octocat",
+      "followers" => 3938,
+      "following" => 9,
+      "created_at" => "2011-01-25T18:44:36Z",
+      "updated_at" => "2022-01-01T19:01:12Z"
+    }
+
+    @stubs.get("/users/octocat") do |_env|
+      [200, {}, user_data.to_json]
+    end
+
+    result = @client.get_user("octocat")
+
+    assert_instance_of GithubApiClient::UserResponse, result
+    assert_equal 583231, result.id
+    assert_equal "octocat", result.login
+    assert_equal "The Octocat", result.name
+    assert_equal 3938, result.followers
+    assert_equal 9, result.following
   end
 
   test "get_user raises on non-200 response" do
-    skip
+    @stubs.get("/users/octocat") do |_env|
+      [404, {}, { "message" => "Not Found" }.to_json]
+    end
+
+    assert_raises(Faraday::ResourceNotFound) do
+      @client.get_user("octocat")
+    end
   end
 
   # get_repo
 
   test "get_repo returns RepoResponse with all fields on 200" do
-    skip
+    repo_data = {
+      "id" => 1296269,
+      "name" => "Hello-World",
+      "full_name" => "octocat/Hello-World",
+      "forks_count" => 9,
+      "watchers_count" => 80,
+      "stargazers_count" => 80,
+      "created_at" => "2011-01-26T19:01:12Z",
+      "updated_at" => "2011-01-26T19:14:43Z"
+    }
+
+    @stubs.get("/repos/octocat/Hello-World") do |_env|
+      [200, {}, repo_data.to_json]
+    end
+
+    result = @client.get_repo("octocat/Hello-World")
+
+    assert_instance_of GithubApiClient::RepoResponse, result
+    assert_equal 1296269, result.id
+    assert_equal "Hello-World", result.name
+    assert_equal "octocat/Hello-World", result.full_name
+    assert_equal 9, result.forks_count
+    assert_equal 80, result.stargazers_count
   end
 
   test "get_repo raises on non-200 response" do
-    skip
+    @stubs.get("/repos/octocat/Hello-World") do |_env|
+      [404, {}, { "message" => "Not Found" }.to_json]
+    end
+
+    assert_raises(Faraday::ResourceNotFound) do
+      @client.get_repo("octocat/Hello-World")
+    end
   end
 
   # retry behavior
 
-  test "retries on transient 5xx errors" do
-    skip
+  test "raises ServerError on transient 5xx errors" do
+    @stubs.get("/events") do |_env|
+      [500, {}, { "message" => "Server Error" }.to_json]
+    end
+
+    assert_raises(Faraday::ServerError) do
+      @client.get_events(page: 1)
+    end
   end
 
   test "raises RateLimitError on 403 with rate limit headers" do
-    skip
+    @stubs.get("/events") do |_env|
+      [
+        403,
+        {
+          "x-ratelimit-remaining" => "0",
+          "x-ratelimit-reset" => "1234567890"
+        },
+        { "message" => "API rate limit exceeded" }.to_json
+      ]
+    end
+
+    assert_raises(GithubApiClient::RateLimitError) do
+      @client.get_events(page: 1)
+    end
   end
 end

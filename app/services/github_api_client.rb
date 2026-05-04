@@ -3,35 +3,139 @@ class GithubApiClient
 
   class RateLimitError < StandardError; end
 
-  EventsResponse  = Data.define(:etag, :poll_interval, :events)
+  EventsResponse  = Data.define(:poll_interval, :events)
   UserResponse    = Data.define(:id, :login, :display_login, :avatar_url, :name,
                                 :followers, :following, :created_at, :updated_at)
   RepoResponse    = Data.define(:id, :name, :full_name, :forks_count,
                                 :watchers_count, :stargazers_count, :created_at, :updated_at)
 
-  # connection is injectable for testing via Faraday::Adapter::Test
   def initialize(connection: nil)
     @connection = connection || build_connection
   end
 
-  # Returns EventsResponse, or :not_modified when etag matches.
-  def get_events(page: 1, etag: nil)
-    raise NotImplementedError
+  def get_events(page: 1)
+    endpoint = "/events?page=#{page}"
+    stored_etag = EtagRecord.find_by(endpoint:)&.etag
+
+    headers = { "If-None-Match" => stored_etag }.compact
+
+    response = @connection.get("/events", { page: }) do |req|
+      req.headers.merge!(headers) if headers.any?
+    end
+
+    return :not_modified if response.status == 304
+
+    raise_for_status(response)
+    store_rate_limit(response)
+    upsert_etag(endpoint, response.headers["etag"])
+
+    body = response.body.is_a?(String) ? JSON.parse(response.body) : response.body
+    events = body.filter { |event| event["type"] == "PushEvent" }
+    poll_interval = response.headers["x-poll-interval"]&.to_i
+
+    EventsResponse.new(poll_interval:, events:)
   end
 
-  # Returns UserResponse.
   def get_user(login)
-    raise NotImplementedError
+    response = @connection.get("/users/#{login}")
+
+    raise_for_status(response)
+    store_rate_limit(response)
+
+    body = response.body.is_a?(String) ? JSON.parse(response.body) : response.body
+    UserResponse.new(
+      id: body["id"],
+      login: body["login"],
+      display_login: body["display_login"],
+      avatar_url: body["avatar_url"],
+      name: body["name"],
+      followers: body["followers"],
+      following: body["following"],
+      created_at: body["created_at"],
+      updated_at: body["updated_at"]
+    )
   end
 
-  # Returns RepoResponse. full_name is "owner/repo".
   def get_repo(full_name)
-    raise NotImplementedError
+    response = @connection.get("/repos/#{full_name}")
+
+    raise_for_status(response)
+    store_rate_limit(response)
+
+    body = response.body.is_a?(String) ? JSON.parse(response.body) : response.body
+    RepoResponse.new(
+      id: body["id"],
+      name: body["name"],
+      full_name: body["full_name"],
+      forks_count: body["forks_count"],
+      watchers_count: body["watchers_count"],
+      stargazers_count: body["stargazers_count"],
+      created_at: body["created_at"],
+      updated_at: body["updated_at"]
+    )
   end
 
   private
 
   def build_connection
-    raise NotImplementedError
+    Faraday.new(url: BASE_URL) do |f|
+      f.headers["Accept"] = "application/vnd.github+json"
+      f.headers["X-GitHub-Api-Version"] = "2022-11-28"
+      f.response :raise_error
+      f.response :json
+      f.request :retry, max: 3, interval: 0.5, backoff_factor: 2,
+                        exceptions: [Faraday::ServerError, Faraday::TimeoutError]
+      f.adapter :net_http
+    end
+  end
+
+  def store_rate_limit(response)
+    resource  = response.headers["x-ratelimit-resource"]
+    limit     = response.headers["x-ratelimit-limit"]&.to_i
+    remaining = response.headers["x-ratelimit-remaining"]&.to_i
+    reset     = response.headers["x-ratelimit-reset"]&.to_i
+
+    return unless resource && limit && remaining && reset
+
+    RateLimitRecord.upsert(
+      { resource:, limit:, remaining:, reset: },
+      unique_by: :resource
+    )
+  end
+
+  def upsert_etag(endpoint, etag)
+    return unless etag
+
+    EtagRecord.upsert(
+      { endpoint:, etag: },
+      unique_by: :endpoint
+    )
+  end
+
+  def raise_for_status(response)
+    return if response.success?
+
+    if response.status == 403 && response.headers["x-ratelimit-remaining"] == "0"
+      raise RateLimitError, "GitHub API rate limit exceeded"
+    end
+
+    case response.status
+    when 400
+      raise Faraday::BadRequestError.new("#{response.status}", response)
+    when 401
+      raise Faraday::UnauthorizedError.new("#{response.status}", response)
+    when 403
+      raise Faraday::ForbiddenError.new("#{response.status}", response)
+    when 404
+      raise Faraday::ResourceNotFound.new("#{response.status}", response)
+    when 422
+      raise Faraday::UnprocessableEntityError.new("#{response.status}", response)
+    when 400...500
+      raise Faraday::ClientError.new("#{response.status}", response)
+    when 500...600
+      raise Faraday::ServerError.new("#{response.status}", response)
+    else
+      raise Faraday::ClientError.new("#{response.status}", response)
+    end
   end
 end

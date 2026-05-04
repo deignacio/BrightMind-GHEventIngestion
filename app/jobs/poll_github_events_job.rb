@@ -12,12 +12,4 @@ class PollGithubEventsJob < ApplicationJob
   def client
     @client ||= GithubApiClient.new
   end
-
-  def current_etag(endpoint)
-    raise NotImplementedError
-  end
-
-  def save_etag(endpoint, etag)
-    raise NotImplementedError
-  end
 end

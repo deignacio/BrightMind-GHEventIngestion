@@ -4,7 +4,6 @@ require "rails/test_help"
 
 module ActiveSupport
   class TestCase
-    parallelize(workers: :number_of_processors)
     # No fixtures — unit tests use mocks only
   end
 end
