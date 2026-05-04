@@ -1,8 +1,8 @@
 one:
-  id: "22249084964"
-  actor: octocat
-  repository: hello_world
-  push_id: 10115855396
+  id: "92249084964"
+  actor_id: 9583231
+  repository_id: 9296269
+  push_id: 90115855396
   ref: refs/heads/master
   head: 7a8f3ac80e2ad2f6842cb86f576d4bfe2c03e300
   before: 883efe034920928c47fe18598c01249d1a9fdabd

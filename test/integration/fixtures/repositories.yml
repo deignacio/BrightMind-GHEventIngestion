@@ -1,6 +1,6 @@
 hello_world:
-  id: 1296269
-  full_name: octocat/Hello-World
+  id: 9296269
+  full_name: integration-octocat/Hello-World
   name: Hello-World
   forks_count: 9
   watchers_count: 80
