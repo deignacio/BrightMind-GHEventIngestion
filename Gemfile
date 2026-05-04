@@ -53,4 +53,5 @@ group :development do
 end
 
 group :test do
+  gem "mocha", "~> 2.0"
 end

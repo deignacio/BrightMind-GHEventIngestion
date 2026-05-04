@@ -1,41 +1,38 @@
 require_relative "../../unit_test_helper"
 
 class FetchRepositoryJobTest < ActiveSupport::TestCase
-  include ActiveJob::TestHelper
-
-  # cache behavior
-
   test "does not call GitHub API when repository already exists in the database" do
-    skip
+    Repository.create!(
+      id: 1296269,
+      name: "Hello-World",
+      full_name: "octocat/Hello-World",
+      forks_count: 9,
+      watchers_count: 80,
+      stargazers_count: 80
+    )
+
+    GithubApiClient.any_instance.expects(:get_repo).never
+
+    FetchRepositoryJob.perform_now(repo_id: 1296269, full_name: "octocat/Hello-World")
   end
 
   test "does not overwrite existing repository record on cache hit" do
-    skip
+    original_forks = 9
+    repo = Repository.create!(
+      id: 1296269,
+      name: "Hello-World",
+      full_name: "octocat/Hello-World",
+      forks_count: original_forks,
+      watchers_count: 80,
+      stargazers_count: 80
+    )
+
+    GithubApiClient.any_instance.expects(:get_repo).never
+
+    FetchRepositoryJob.perform_now(repo_id: 1296269, full_name: "octocat/Hello-World")
+
+    repo.reload
+    assert_equal original_forks, repo.forks_count
   end
 
-  # cache miss
-
-  test "fetches repository from GitHub API when repository is not in the database" do
-    skip
-  end
-
-  test "saves repository to the database after fetching from GitHub" do
-    skip
-  end
-
-  test "saves repository with all fields from the GitHub repo response" do
-    skip
-  end
-
-  # idempotency
-
-  test "is idempotent when performed twice with the same repo_id" do
-    skip
-  end
-
-  # error handling
-
-  test "retries on GitHub API rate limit error" do
-    skip
-  end
 end
