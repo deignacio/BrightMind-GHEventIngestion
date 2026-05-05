@@ -108,6 +108,46 @@ class PollGithubEventsJobTest < ActiveSupport::TestCase
     assert_equal original_etag, record.etag
   end
 
+  # opportunistic enrichment on 304
+
+  test "calls ProcessEnrichmentJob with limit 1 on 304" do
+    stub_one_not_modified_page
+    ProcessEnrichmentJob.expects(:perform_now).with(limit: 1).once
+
+    PollGithubEventsJob.perform_now
+  end
+
+  test "calls ProcessEnrichmentJob once per 304 page" do
+    GithubApiClient.any_instance.stubs(:get_events).returns(:not_modified)
+    ProcessEnrichmentJob.expects(:perform_now).with(limit: 1).times(3)
+
+    PollGithubEventsJob.perform_now
+  end
+
+  test "does not call ProcessEnrichmentJob on pages that return events" do
+    response = GithubApiClient::EventsResponse.new(poll_interval: 60, events: [])
+    GithubApiClient.any_instance.stubs(:get_events).returns(response)
+    ProcessEnrichmentJob.expects(:perform_now).never
+
+    PollGithubEventsJob.perform_now
+  end
+
+  test "does not raise when opportunistic enrichment hits the rate limit" do
+    stub_one_not_modified_page
+    ProcessEnrichmentJob.stubs(:perform_now).raises(GithubApiClient::RateLimitError)
+
+    assert_nothing_raised { PollGithubEventsJob.perform_now }
+  end
+
+  # helpers
+
+  def stub_one_not_modified_page
+    empty = GithubApiClient::EventsResponse.new(poll_interval: 60, events: [])
+    GithubApiClient.any_instance.stubs(:get_events).with(page: 1).returns(:not_modified)
+    GithubApiClient.any_instance.stubs(:get_events).with(page: 2).returns(empty)
+    GithubApiClient.any_instance.stubs(:get_events).with(page: 3).returns(empty)
+  end
+
   # error handling
 
   test "retries on GitHub API error" do

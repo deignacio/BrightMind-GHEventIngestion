@@ -13,6 +13,7 @@ class PollGithubEventsJob < ApplicationJob
 
       if response == :not_modified
         Rails.logger.info("PollGithubEventsJob: page #{page} — 304 Not Modified (ETag matched, no new events)")
+        opportunistic_enrich
         next
       end
 
@@ -25,6 +26,12 @@ class PollGithubEventsJob < ApplicationJob
   end
 
   private
+
+  def opportunistic_enrich
+    ProcessEnrichmentJob.perform_now(limit: 1)
+  rescue GithubApiClient::RateLimitError
+    Rails.logger.info("PollGithubEventsJob: rate limit exhausted, skipping opportunistic enrichment")
+  end
 
   def client
     @client ||= GithubApiClient.new

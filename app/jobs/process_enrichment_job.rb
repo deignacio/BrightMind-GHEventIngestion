@@ -1,14 +1,14 @@
 class ProcessEnrichmentJob < ApplicationJob
   queue_as :enrichment
 
-  # Process up to +limit+ unenriched actors and repositories synchronously.
-  # Defaults to 1 if no limit is provided.
+  # Enrich up to +limit+ unenriched stubs in total, actors before repositories.
   #
-  # Example:
-  #   ProcessEnrichmentJob.perform_now(limit: 5)
+  # Examples:
+  #   ProcessEnrichmentJob.perform_now            # enrich 1 item
+  #   ProcessEnrichmentJob.perform_now(limit: 10) # enrich up to 10 items total
   def perform(limit: 1)
     actors_processed = process_actors(limit)
-    repos_processed = process_repositories(limit)
+    repos_processed  = process_repositories(limit - actors_processed)
 
     Rails.logger.info("ProcessEnrichmentJob complete — actors: #{actors_processed}, repositories: #{repos_processed}")
   end
@@ -16,22 +16,18 @@ class ProcessEnrichmentJob < ApplicationJob
   private
 
   def process_actors(limit)
-    actors = Actor.where(enriched: false).limit(limit)
+    return 0 if limit <= 0
 
-    actors.find_each do |actor|
-      FetchActorJob.perform_now(actor_id: actor.id, login: actor.login)
-    end
-
+    actors = Actor.where(enriched: false).order(:id).limit(limit)
+    actors.find_each { |actor| FetchActorJob.perform_now(actor_id: actor.id, login: actor.login) }
     actors.size
   end
 
   def process_repositories(limit)
-    repos = Repository.where(enriched: false).limit(limit)
+    return 0 if limit <= 0
 
-    repos.find_each do |repo|
-      FetchRepositoryJob.perform_now(repo_id: repo.id, full_name: repo.full_name)
-    end
-
+    repos = Repository.where(enriched: false).order(:id).limit(limit)
+    repos.find_each { |repo| FetchRepositoryJob.perform_now(repo_id: repo.id, full_name: repo.full_name) }
     repos.size
   end
 end

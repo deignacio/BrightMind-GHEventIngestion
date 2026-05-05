@@ -74,9 +74,9 @@ docker compose --profile tools run --rm enrich ENRICH_LIMIT=5
 ENRICH_LIMIT=20 docker compose --profile tools run --rm enrich
 ```
 
-The `enrich` command queries for unenriched actor and repository records (those with `enriched: false`) and synchronously processes up to `ENRICH_LIMIT` of each. Each enrichment fetches full metadata from the GitHub API and marks the record as enriched. If fewer than the limit are available, it processes all remaining unenriched items.
+The `enrich` command queries for unenriched stubs (those with `enriched: false`) and synchronously processes up to `ENRICH_LIMIT` items total — actors first, then repositories with any remaining budget. Each enrichment fetches full metadata from the GitHub API and marks the record as enriched.
 
-**Note:** GitHub's unauthenticated API rate limit is 60 requests/hour. Each enrichment processes one actor and one repository per event, consuming 2 API calls. Set `ENRICH_LIMIT` accordingly to avoid hitting rate limits too quickly.
+**Note:** GitHub's unauthenticated API rate limit is 60 requests/hour. Each enrichment consumes 1 API call. Set `ENRICH_LIMIT` to control how many API calls are spent per manual run.
 
 You can verify enrichment progress via the status API:
 
