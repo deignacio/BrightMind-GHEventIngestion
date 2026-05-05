@@ -12,9 +12,9 @@ class StatusControllerTest < ActionDispatch::IntegrationTest
     get status_url
     body = JSON.parse(response.body)
     assert body.key?("pipeline")
-    assert body["pipeline"].key?("events_ingested_total")
-    assert body["pipeline"].key?("actors_enriched_total")
-    assert body["pipeline"].key?("repositories_enriched_total")
+    %w[events_ingested_total actors_total actors_enriched_total repositories_total repositories_enriched_total].each do |key|
+      assert body["pipeline"].key?(key), "expected pipeline.#{key} to be present"
+    end
   end
 
   test "GET /status returns queue stats" do
@@ -64,17 +64,15 @@ class StatusControllerTest < ActionDispatch::IntegrationTest
     assert rl.key?("resets_at")
   end
 
-  test "GET /status pipeline counts reflect actual record counts" do
-    actor = Actor.create!(
-      id: 7000001, login: "statustest", display_login: "statustest",
+  test "GET /status pipeline counts distinguish stubs from enriched records" do
+    stub_actor = Actor.create!(id: 7000001, login: "statustest")
+    enriched_actor = Actor.create!(
+      id: 7000002, login: "statustest2", enriched: true,
       avatar_url: "https://example.com/avatar.png", followers: 1, following: 0
     )
-    repo = Repository.create!(
-      id: 7000001, name: "status-repo", full_name: "statustest/status-repo",
-      forks_count: 0, watchers_count: 0, stargazers_count: 0
-    )
+    stub_repo = Repository.create!(id: 7000001, name: "status-repo", full_name: "statustest/status-repo")
     PushEvent.create!(
-      id: "70000000001", actor_id: actor.id, repository_id: repo.id,
+      id: "70000000001", actor_id: stub_actor.id, repository_id: stub_repo.id,
       push_id: 70000000001, ref: "refs/heads/main",
       head: "a" * 40, before: "b" * 40
     )
@@ -82,8 +80,11 @@ class StatusControllerTest < ActionDispatch::IntegrationTest
     get status_url
     body = JSON.parse(response.body)
     assert body["pipeline"]["events_ingested_total"] >= 1
+    assert body["pipeline"]["actors_total"] >= 2
     assert body["pipeline"]["actors_enriched_total"] >= 1
-    assert body["pipeline"]["repositories_enriched_total"] >= 1
+    assert_operator body["pipeline"]["actors_enriched_total"], :<, body["pipeline"]["actors_total"]
+    assert body["pipeline"]["repositories_total"] >= 1
+    assert_equal 0, body["pipeline"]["repositories_enriched_total"]
   end
 
   # GET /status/failures

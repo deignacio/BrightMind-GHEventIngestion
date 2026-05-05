@@ -148,7 +148,9 @@ Story 2 asks to persist raw for audit and debug purposes (maybe redrive), and al
 
 For simplicity, we will assume that associated entities do not change their metadata, or more specifically, that the impact of actor or repository metadata changing over the course of this system will be negligible so that we can for now, assume that it is acceptable to fetch only once. As such, a caching layer can be driven by the system of record database table.
 
-If this is ever determined to no longer be true, the caching layer can be adjusted to use a more transient cache, and the associated entity information should be versioned, so we can tell which version of the entity an event is related to. There will be a finite time-to-live (TTL) for any such cache entries, as it is assumed that these entities are mutable and can change over time. A reasonable time such as 10 minutes should be sufficient, although metrics around cache hit rate and potentially mean time between cache hits, and how often the data changes should be collected to determine.
+Actors and repositories are created as minimal stubs (id + login/name only, `enriched: false`) at event ingest time, so that push events can satisfy foreign key constraints immediately without waiting for enrichment. When the full entity data is fetched from the GitHub API, the record is upserted with all fields and marked `enriched: true`. Subsequent enrichment attempts for the same entity check `enriched: true` before making any API call and skip the fetch if already complete.
+
+If the assumption that entities are stable ever changes, the caching layer can be adjusted to re-fetch entities periodically, and `enriched_at` timestamp can replace the boolean flag to support TTL-based invalidation.
 
 ### Associated Entity as separate tables
 
@@ -164,6 +166,7 @@ If we get additional information or requirements, then we can revisit this, but 
 - If authenticated requests are not an option, we have a prioritization decision: Should we prioritize getting as many events as possible with the request budget, or prioritize associated entities for the events that we do get.
 - The "list public events" endpoint includes a maximum of 300 events, resulting in 3 `page`s of maximum 100 `per_page` size.
 - For a sample page, out of the 100 events returned, 59 were `PushEvents`
+- Another alternative is to just horizontally scale the enrichment job workers onto other hosts with different originating IP addresses.
 
 ### Best effort request prioritization
 Short of any back and forth with product, we can either attempt to get as many of the actual events as possible, and have enriched data filled in for as many events as possible. In an attempt to provide a "best effort" where we will try not to miss any events, but also try to enrich as many events as possible, we will do the following:
@@ -172,6 +175,14 @@ Short of any back and forth with product, we can either attempt to get as many o
 1. Every `3` (`300` max size / `100` page size) minutes, request the `3` pages of the `events` API.
     - All PushEvents will have a "Enrich Event with Actor" and "Enrich Event with Repository" task enqueued
 1. If an event page request ever comes back with a `304 Not Modified` response, the rate limit is untouched. Whenever this happens, pop an enrich event task off of the queue and complete it.
+
+### Pre-flight rate limit check
+
+Before every outbound GitHub API call (`get_events`, `get_user`, `get_repo`), the system reads the most recently stored `RateLimitRecord` from the database. If `remaining == 0` and the reset window has not yet passed, a `RateLimitError` is raised immediately without making an HTTP request. This prevents burning retries against a known-exhausted limit. Jobs discard on `RateLimitError` rather than retrying with backoff: `PollGithubEventsJob` runs on a fixed 3-minute schedule so it will naturally retry on the next cycle; enrichment jobs will be re-enqueued for any actors and repositories that appear in subsequent polls.
+
+### Enrichment rate control
+
+Because the 60 req/hour budget is shared between polling (3 calls per cycle) and enrichment (2 calls per unique actor/repo pair), enrichment workers can be disabled at the infrastructure level via `ENRICHMENT_WORKER_PROCESSES=0`. Enrichment can then be run in controlled batches using `docker compose --profile tools run --rm enrich ENRICH_LIMIT=N`, which processes up to N unenriched actors and N unenriched repositories synchronously against the API. This lets operators decide when to spend rate limit budget on enrichment vs. polling.
 
 ### Pragmatic caveats
 
@@ -225,20 +236,25 @@ sequenceDiagram
 
     Note over IngestJob: Worker picks up job from default queue
 
+    IngestJob->>+PG: Actor.insert(id:, login:, enriched: false) — stub, ON CONFLICT DO NOTHING
+    PG-->>-IngestJob: ok
+    IngestJob->>+PG: Repository.insert(id:, name:, full_name:, enriched: false) — stub, ON CONFLICT DO NOTHING
+    PG-->>-IngestJob: ok
+
+    IngestJob-)ActorJob: enqueue(actor_id:, login:)
+    IngestJob-)RepoJob: enqueue(repo_id:, full_name:)
+    IngestJob-)SaveJob: enqueue(event_id:, actor_id:, repo_id:, push_id:, ref:, head:, before:)
+
     IngestJob->>+S3: put_object — raw_events/PushEvent/YYYY-MM-DD/{created_at}-{id}.json
     S3-->>-IngestJob: ok
 
-    IngestJob-)ActorJob: enqueue(actor_id:, login:, event_id:)
-    IngestJob-)RepoJob: enqueue(repo_id:, full_name:, event_id:)
-    IngestJob-)SaveJob: enqueue(event_id:, actor_id:, repo_id:, push_id:, ref:, head:, before:)
-
     Note over ActorJob,RepoJob: Run in parallel on enrichment queue
 
-    alt Actor cache hit
-        ActorJob->>+PG: Actor.exists?(actor_id)
+    alt Actor already enriched
+        ActorJob->>+PG: Actor.where(id:, enriched: true).exists?
         PG-->>-ActorJob: true — skip fetch
-    else Actor cache miss
-        ActorJob->>+PG: Actor.exists?(actor_id)
+    else Actor stub exists, not yet enriched
+        ActorJob->>+PG: Actor.where(id:, enriched: true).exists?
         PG-->>-ActorJob: false
         ActorJob->>+Client: get_user(login)
         Client->>+GitHub: GET /users/:login
@@ -248,28 +264,28 @@ sequenceDiagram
         GitHub-->>-ActorJob: image bytes + Content-Type
         ActorJob->>+S3: put_object — contributor_avatars/{actor_id}
         S3-->>-ActorJob: ok
-        ActorJob->>+PG: Actor.upsert(id:, login:, avatar_url:, followers:, following:, ...)
+        ActorJob->>+PG: Actor.upsert(id:, login:, avatar_url:, followers:, following:, enriched: true, ...)
         PG-->>-ActorJob: ok
     end
 
-    alt Repository cache hit
-        RepoJob->>+PG: Repository.exists?(repo_id)
+    alt Repository already enriched
+        RepoJob->>+PG: Repository.where(id:, enriched: true).exists?
         PG-->>-RepoJob: true — skip fetch
-    else Repository cache miss
-        RepoJob->>+PG: Repository.exists?(repo_id)
+    else Repository stub exists, not yet enriched
+        RepoJob->>+PG: Repository.where(id:, enriched: true).exists?
         PG-->>-RepoJob: false
         RepoJob->>+Client: get_repo(full_name)
         Client->>+GitHub: GET /repos/:owner/:repo
         GitHub-->>-Client: 200 + repo JSON
         Client-->>-RepoJob: repo data
-        RepoJob->>+PG: Repository.upsert(id:, full_name:, name:, forks_count:, watchers_count:, ...)
+        RepoJob->>+PG: Repository.upsert(id:, full_name:, name:, forks_count:, watchers_count:, enriched: true, ...)
         PG-->>-RepoJob: ok
     end
 
-    Note over SaveJob: Retries with backoff until actor_id + repo_id FK constraints are satisfied
+    Note over SaveJob: Actor and repo stubs already exist — FK constraints satisfied immediately
 
-    SaveJob->>+PG: PushEvent.insert(id:, actor_id:, repo_id:, push_id:, ref:, head:, before:, created_at:)
-    PG-->>-SaveJob: ok — or duplicate key → no-op
+    SaveJob->>+PG: PushEvent.create!(id:, actor_id:, repo_id:, push_id:, ref:, head:, before:, created_at:)
+    PG-->>-SaveJob: ok — or duplicate push_id → discard
 ```
 
 # Appendices

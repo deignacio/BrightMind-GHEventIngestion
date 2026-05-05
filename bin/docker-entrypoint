@@ -6,6 +6,8 @@ until pg_isready -h "$PGHOST" -U "$PGUSER" -q; do
   sleep 2
 done
 
-bundle exec rails db:prepare
+if [ -z "$SKIP_DB_PREPARE" ]; then
+  bundle exec rails db:prepare
+fi
 
 exec "$@"

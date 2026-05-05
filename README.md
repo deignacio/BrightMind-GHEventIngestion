@@ -132,17 +132,17 @@ FetchRepositoryJob: persisted repo=octocat/Hello-World (1296269)
 SavePushEventJob: persisted event=22249084964 ref=refs/heads/master
 ```
 
-On subsequent polls when data is already cached:
+On subsequent polls when actors and repositories are already enriched:
 
 ```
-FetchActorJob: actor=octocat (583231) — cache hit, skipping fetch
-FetchRepositoryJob: repo=octocat/Hello-World (1296269) — cache hit, skipping fetch
+FetchActorJob: actor=octocat (583231) — already enriched, skipping fetch
+FetchRepositoryJob: repo=octocat/Hello-World (1296269) — already enriched, skipping fetch
 ```
 
-If the GitHub rate limit is reached, you'll see:
+If the GitHub rate limit is reached, you'll see the pre-flight check fire and the job be discarded (it will run again on the next scheduled poll):
 
 ```
-Retrying PollGithubEventsJob after N attempts in X seconds, due to a GithubApiClient::RateLimitError
+GithubApiClient: rate limit — 0/60 remaining, resets at 2026-05-05T04:00:00Z
 ```
 
 ### 2. Check the status API
@@ -157,7 +157,9 @@ A healthy running system looks like:
 {
   "pipeline": {
     "events_ingested_total": 47,
+    "actors_total": 38,
     "actors_enriched_total": 12,
+    "repositories_total": 21,
     "repositories_enriched_total": 9
   },
   "queue": {
@@ -185,6 +187,8 @@ A healthy running system looks like:
 
 Key things to check:
 - `pipeline.events_ingested_total` grows over time — events are being persisted
+- `pipeline.actors_total` and `pipeline.repositories_total` — stubs created at ingest time (includes unenriched)
+- `pipeline.actors_enriched_total` and `pipeline.repositories_enriched_total` — fully enriched via the GitHub API
 - `workers.active` > 0 — the worker process is alive
 - `queue.failed` == 0 — no jobs are stuck in the dead-letter state
 - `github_rate_limit.remaining` > 0 — API quota is not exhausted

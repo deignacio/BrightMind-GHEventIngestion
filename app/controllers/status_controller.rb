@@ -26,9 +26,11 @@ class StatusController < ApplicationController
 
   def pipeline_stats
     {
-      events_ingested_total:      PushEvent.count,
-      actors_enriched_total:      Actor.count,
-      repositories_enriched_total: Repository.count
+      events_ingested_total:        PushEvent.count,
+      actors_total:                 Actor.count,
+      actors_enriched_total:        Actor.where(enriched: true).count,
+      repositories_total:           Repository.count,
+      repositories_enriched_total:  Repository.where(enriched: true).count
     }
   end
 

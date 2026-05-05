@@ -78,6 +78,7 @@ services:
     command: bundle exec rake solid_queue:start
     environment:
       <<: *app-env
+      SKIP_DB_PREPARE: "true"
       ENRICHMENT_WORKER_PROCESSES: "0"
     depends_on:
       db:
