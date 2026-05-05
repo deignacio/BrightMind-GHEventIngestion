@@ -207,6 +207,71 @@ class GithubApiClientTest < ActiveSupport::TestCase
     end
   end
 
+  # pre-flight rate limit check
+
+  test "get_events raises RateLimitError without making an HTTP request when rate limit is exhausted" do
+    RateLimitRecord.create!(resource: "core", limit: 60, remaining: 0, reset: 5.minutes.from_now.to_i)
+
+    assert_raises(GithubApiClient::RateLimitError) { @client.get_events(page: 1) }
+  end
+
+  test "get_events proceeds when rate limit is exhausted but reset has passed" do
+    RateLimitRecord.create!(resource: "core", limit: 60, remaining: 0, reset: 5.minutes.ago.to_i)
+    @stubs.get("/events") { |_| [200, { "x-poll-interval" => "60" }, [].to_json] }
+
+    result = @client.get_events(page: 1)
+    assert_instance_of GithubApiClient::EventsResponse, result
+  end
+
+  test "get_events proceeds when no rate limit record exists" do
+    @stubs.get("/events") { |_| [200, { "x-poll-interval" => "60" }, [].to_json] }
+
+    result = @client.get_events(page: 1)
+    assert_instance_of GithubApiClient::EventsResponse, result
+  end
+
+  test "get_user raises RateLimitError without making an HTTP request when rate limit is exhausted" do
+    RateLimitRecord.create!(resource: "core", limit: 60, remaining: 0, reset: 5.minutes.from_now.to_i)
+
+    assert_raises(GithubApiClient::RateLimitError) { @client.get_user("octocat") }
+  end
+
+  test "get_user proceeds when rate limit is exhausted but reset has passed" do
+    RateLimitRecord.create!(resource: "core", limit: 60, remaining: 0, reset: 5.minutes.ago.to_i)
+    @stubs.get("/users/octocat") { |_| [200, {}, { "id" => 1, "login" => "octocat" }.to_json] }
+
+    result = @client.get_user("octocat")
+    assert_instance_of GithubApiClient::UserResponse, result
+  end
+
+  test "get_user proceeds when no rate limit record exists" do
+    @stubs.get("/users/octocat") { |_| [200, {}, { "id" => 1, "login" => "octocat" }.to_json] }
+
+    result = @client.get_user("octocat")
+    assert_instance_of GithubApiClient::UserResponse, result
+  end
+
+  test "get_repo raises RateLimitError without making an HTTP request when rate limit is exhausted" do
+    RateLimitRecord.create!(resource: "core", limit: 60, remaining: 0, reset: 5.minutes.from_now.to_i)
+
+    assert_raises(GithubApiClient::RateLimitError) { @client.get_repo("octocat/Hello-World") }
+  end
+
+  test "get_repo proceeds when rate limit is exhausted but reset has passed" do
+    RateLimitRecord.create!(resource: "core", limit: 60, remaining: 0, reset: 5.minutes.ago.to_i)
+    @stubs.get("/repos/octocat/Hello-World") { |_| [200, {}, { "id" => 1, "name" => "Hello-World", "full_name" => "octocat/Hello-World" }.to_json] }
+
+    result = @client.get_repo("octocat/Hello-World")
+    assert_instance_of GithubApiClient::RepoResponse, result
+  end
+
+  test "get_repo proceeds when no rate limit record exists" do
+    @stubs.get("/repos/octocat/Hello-World") { |_| [200, {}, { "id" => 1, "name" => "Hello-World", "full_name" => "octocat/Hello-World" }.to_json] }
+
+    result = @client.get_repo("octocat/Hello-World")
+    assert_instance_of GithubApiClient::RepoResponse, result
+  end
+
   # retry behavior
 
   test "raises ServerError on transient 5xx errors" do
@@ -224,6 +289,8 @@ class GithubApiClientTest < ActiveSupport::TestCase
       [
         403,
         {
+          "x-ratelimit-resource" => "core",
+          "x-ratelimit-limit" => "60",
           "x-ratelimit-remaining" => "0",
           "x-ratelimit-reset" => "1234567890"
         },
@@ -234,5 +301,68 @@ class GithubApiClientTest < ActiveSupport::TestCase
     assert_raises(GithubApiClient::RateLimitError) do
       @client.get_events(page: 1)
     end
+  end
+
+  test "get_events stores rate-limit headers even when RateLimitError is raised" do
+    @stubs.get("/events") do |_env|
+      [
+        403,
+        {
+          "x-ratelimit-resource" => "core",
+          "x-ratelimit-limit" => "60",
+          "x-ratelimit-remaining" => "0",
+          "x-ratelimit-reset" => "1234567890"
+        },
+        { "message" => "API rate limit exceeded" }.to_json
+      ]
+    end
+
+    assert_raises(GithubApiClient::RateLimitError) { @client.get_events(page: 1) }
+
+    stored = RateLimitRecord.find_by(resource: "core")
+    assert_not_nil stored
+    assert_equal 0, stored.remaining
+  end
+
+  test "get_user stores rate-limit headers even when an error is raised" do
+    @stubs.get("/users/octocat") do |_env|
+      [
+        403,
+        {
+          "x-ratelimit-resource" => "core",
+          "x-ratelimit-limit" => "60",
+          "x-ratelimit-remaining" => "0",
+          "x-ratelimit-reset" => "1234567890"
+        },
+        { "message" => "API rate limit exceeded" }.to_json
+      ]
+    end
+
+    assert_raises(GithubApiClient::RateLimitError) { @client.get_user("octocat") }
+
+    stored = RateLimitRecord.find_by(resource: "core")
+    assert_not_nil stored
+    assert_equal 0, stored.remaining
+  end
+
+  test "get_repo stores rate-limit headers even when an error is raised" do
+    @stubs.get("/repos/octocat/Hello-World") do |_env|
+      [
+        403,
+        {
+          "x-ratelimit-resource" => "core",
+          "x-ratelimit-limit" => "60",
+          "x-ratelimit-remaining" => "0",
+          "x-ratelimit-reset" => "1234567890"
+        },
+        { "message" => "API rate limit exceeded" }.to_json
+      ]
+    end
+
+    assert_raises(GithubApiClient::RateLimitError) { @client.get_repo("octocat/Hello-World") }
+
+    stored = RateLimitRecord.find_by(resource: "core")
+    assert_not_nil stored
+    assert_equal 0, stored.remaining
   end
 end

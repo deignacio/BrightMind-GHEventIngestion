@@ -1,7 +1,7 @@
 class PollGithubEventsJob < ApplicationJob
   queue_as :default
 
-  retry_on GithubApiClient::RateLimitError, wait: :polynomially_longer, attempts: 10
+  discard_on GithubApiClient::RateLimitError
   retry_on StandardError, wait: :polynomially_longer, attempts: 5
 
   PAGES = 3

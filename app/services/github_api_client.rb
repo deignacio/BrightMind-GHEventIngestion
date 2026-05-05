@@ -14,6 +14,7 @@ class GithubApiClient
   end
 
   def get_events(page: 1)
+    check_rate_limit!
     endpoint = "/events?page=#{page}"
     stored_etag = EtagRecord.find_by(endpoint:)&.etag
 
@@ -25,8 +26,8 @@ class GithubApiClient
 
     return :not_modified if response.status == 304
 
-    raise_for_status(response)
     store_rate_limit(response)
+    raise_for_status(response)
     upsert_etag(endpoint, response.headers["etag"])
 
     body = response.body.is_a?(String) ? JSON.parse(response.body) : response.body
@@ -37,10 +38,11 @@ class GithubApiClient
   end
 
   def get_user(login)
+    check_rate_limit!
     response = @connection.get("/users/#{login}")
 
-    raise_for_status(response)
     store_rate_limit(response)
+    raise_for_status(response)
 
     body = response.body.is_a?(String) ? JSON.parse(response.body) : response.body
     UserResponse.new(
@@ -57,10 +59,11 @@ class GithubApiClient
   end
 
   def get_repo(full_name)
+    check_rate_limit!
     response = @connection.get("/repos/#{full_name}")
 
-    raise_for_status(response)
     store_rate_limit(response)
+    raise_for_status(response)
 
     body = response.body.is_a?(String) ? JSON.parse(response.body) : response.body
     RepoResponse.new(
@@ -86,6 +89,20 @@ class GithubApiClient
       f.request :retry, max: 3, interval: 0.5, backoff_factor: 2,
                         exceptions: [Faraday::ServerError, Faraday::TimeoutError]
       f.adapter :net_http
+    end
+  end
+
+  def check_rate_limit!
+    record = RateLimitRecord.find_by(resource: "core")
+    return unless record
+
+    Rails.logger.info(
+      "GithubApiClient: rate limit — #{record.remaining}/#{record.limit} remaining, " \
+      "resets at #{Time.at(record.reset).utc.iso8601}"
+    )
+
+    if record.remaining == 0 && Time.now.to_i < record.reset
+      raise RateLimitError, "rate limit exhausted, resets at #{Time.at(record.reset).utc.iso8601}"
     end
   end
 

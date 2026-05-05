@@ -35,19 +35,15 @@ class IngestPushEventJob < ApplicationJob
   private
 
   def upsert_actor_stub(actor)
-    Actor.upsert(
-      { id: actor["id"], login: actor["login"], enriched: false, created_at: Time.current, updated_at: Time.current },
-      unique_by: :id,
-      update_only: [:updated_at]
+    Actor.insert(
+      { id: actor["id"], login: actor["login"], enriched: false, created_at: Time.current, updated_at: Time.current }
     )
   end
 
   def upsert_repository_stub(repo)
     full_name = repo["name"]
-    Repository.upsert(
-      { id: repo["id"], name: full_name.split("/").last, full_name:, enriched: false, created_at: Time.current, updated_at: Time.current },
-      unique_by: :id,
-      update_only: [:updated_at]
+    Repository.insert(
+      { id: repo["id"], name: full_name.split("/").last, full_name:, enriched: false, created_at: Time.current, updated_at: Time.current }
     )
   end
 

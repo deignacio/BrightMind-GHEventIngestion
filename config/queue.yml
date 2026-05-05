@@ -2,6 +2,8 @@ default: &default
   dispatchers:
     - polling_interval: 1
       batch_size: 500
+  scheduler:
+    polling_interval: 1
   workers:
     - queues: "default"
       threads: 1
