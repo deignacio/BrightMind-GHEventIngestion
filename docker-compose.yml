@@ -101,6 +101,21 @@ services:
     networks:
       - app_net
 
+  enrich:
+    build: .
+    profiles: ["tools"]
+    command: "bundle exec rails runner \"ProcessEnrichmentJob.perform_now(limit: ENV.fetch('ENRICH_LIMIT', 1).to_i)\""
+    environment:
+      <<: *app-env
+      ENRICH_LIMIT: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    networks:
+      - app_net
+
   test:
     build: .
     profiles: ["test"]

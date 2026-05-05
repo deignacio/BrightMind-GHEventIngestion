@@ -59,6 +59,33 @@ This executes `PollGithubEventsJob.perform_now` synchronously. The job fetches a
 
 ---
 
+## Manually enriching actors and repositories
+
+After ingesting events, you can manually trigger enrichment of actor and repository stubs. This is useful when the background worker's enrichment processes are disabled or when you want to control the enrichment rate to respect GitHub's API rate limits:
+
+```sh
+# Enrich 1 actor and 1 repository (default)
+docker compose --profile tools run --rm enrich
+
+# Enrich 5 actors and 5 repositories
+docker compose --profile tools run --rm enrich ENRICH_LIMIT=5
+
+# Enrich up to 20 items at once
+ENRICH_LIMIT=20 docker compose --profile tools run --rm enrich
+```
+
+The `enrich` command queries for unenriched actor and repository records (those with `enriched: false`) and synchronously processes up to `ENRICH_LIMIT` of each. Each enrichment fetches full metadata from the GitHub API and marks the record as enriched. If fewer than the limit are available, it processes all remaining unenriched items.
+
+**Note:** GitHub's unauthenticated API rate limit is 60 requests/hour. Each enrichment processes one actor and one repository per event, consuming 2 API calls. Set `ENRICH_LIMIT` accordingly to avoid hitting rate limits too quickly.
+
+You can verify enrichment progress via the status API:
+
+```sh
+curl http://localhost:3000/status | jq '.pipeline.actors_enriched_total, .pipeline.repositories_enriched_total'
+```
+
+---
+
 ## Running tests
 
 Run the full test suite (unit + integration):
