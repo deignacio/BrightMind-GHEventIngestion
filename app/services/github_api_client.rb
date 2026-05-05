@@ -80,7 +80,7 @@ class GithubApiClient
   def build_connection
     Faraday.new(url: BASE_URL) do |f|
       f.headers["Accept"] = "application/vnd.github+json"
-      f.headers["X-GitHub-Api-Version"] = "2022-11-28"
+      f.headers["X-GitHub-Api-Version"] = "2026-03-10"
       f.response :raise_error
       f.response :json
       f.request :retry, max: 3, interval: 0.5, backoff_factor: 2,

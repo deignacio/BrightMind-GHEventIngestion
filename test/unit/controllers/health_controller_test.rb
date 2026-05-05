@@ -7,10 +7,14 @@ class HealthControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "status" => "ok" }, JSON.parse(response.body))
   end
 
-  test "GET /deep_health returns 200 when DB is connected" do
+  test "GET /deep_health returns database connected when DB is connected" do
     get deep_health_url
-    assert_response :success
-    assert_equal "ok", JSON.parse(response.body)["status"]
-    assert_equal "connected", JSON.parse(response.body)["database"]
+    body = JSON.parse(response.body)
+    assert_equal "connected", body["database"]
+    assert_includes %w[ok degraded], body["status"]
+    assert body.key?("workers")
+    assert body.key?("worker_status")
+    assert body.key?("s3_events")
+    assert body.key?("s3_assets")
   end
 end

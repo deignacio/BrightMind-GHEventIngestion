@@ -1,73 +1,49 @@
 require_relative "../../unit_test_helper"
 
 class ActorTest < ActiveSupport::TestCase
-  test "is valid with all required fields" do
-    actor = Actor.new(
-      id: 583231,
-      login: "octocat",
-      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
-      followers: 100,
-      following: 10
-    )
+  test "stub is valid with only id and login" do
+    actor = Actor.new(id: 583231, login: "octocat")
     assert actor.valid?
   end
 
   test "is invalid without login" do
+    actor = Actor.new(id: 583231)
+    assert_not actor.valid?
+  end
+
+  test "enriched actor is invalid without avatar_url" do
+    actor = Actor.new(id: 583231, login: "octocat", enriched: true, followers: 100, following: 10)
+    assert_not actor.valid?
+  end
+
+  test "enriched actor is invalid without followers" do
     actor = Actor.new(
-      id: 583231,
-      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
-      followers: 100,
-      following: 10
+      id: 583231, login: "octocat", enriched: true,
+      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4", following: 10
     )
     assert_not actor.valid?
   end
 
-  test "is invalid without avatar_url" do
+  test "enriched actor is invalid without following" do
     actor = Actor.new(
-      id: 583231,
-      login: "octocat",
-      followers: 100,
-      following: 10
+      id: 583231, login: "octocat", enriched: true,
+      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4", followers: 100
     )
     assert_not actor.valid?
   end
 
-  test "is invalid without followers" do
+  test "enriched actor is valid with all enrichment fields" do
     actor = Actor.new(
-      id: 583231,
-      login: "octocat",
+      id: 583231, login: "octocat", enriched: true,
       avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
-      following: 10
+      followers: 100, following: 10
     )
-    assert_not actor.valid?
-  end
-
-  test "is invalid without following" do
-    actor = Actor.new(
-      id: 583231,
-      login: "octocat",
-      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
-      followers: 100
-    )
-    assert_not actor.valid?
+    assert actor.valid?
   end
 
   test "has many push_events" do
-    actor = Actor.create!(
-      id: 583231,
-      login: "octocat",
-      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
-      followers: 100,
-      following: 10
-    )
-    repo = Repository.create!(
-      id: 1296269,
-      name: "Hello-World",
-      full_name: "octocat/Hello-World",
-      forks_count: 9,
-      watchers_count: 80,
-      stargazers_count: 80
-    )
+    actor = Actor.create!(id: 583231, login: "octocat")
+    repo = Repository.create!(id: 1296269, name: "Hello-World", full_name: "octocat/Hello-World")
     event = PushEvent.create!(
       id: "22249084964",
       actor_id: actor.id,

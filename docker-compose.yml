@@ -78,6 +78,38 @@ services:
     command: bundle exec rake solid_queue:start
     environment:
       <<: *app-env
+      ENRICHMENT_WORKER_PROCESSES: "0"
+    depends_on:
+      db:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    networks:
+      - app_net
+
+  ingest:
+    build: .
+    profiles: ["tools"]
+    command: bundle exec rails runner "PollGithubEventsJob.perform_now"
+    environment:
+      <<: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    networks:
+      - app_net
+
+  test:
+    build: .
+    profiles: ["test"]
+    command: sh -c "bin/rails db:test:prepare && bin/rails test"
+    environment:
+      <<: *app-env
+      RAILS_ENV: test
+      DATABASE_URL: postgres://brightmind:brightmind@db:5432/brightmind_test
+      PGDATABASE: brightmind_test
     depends_on:
       db:
         condition: service_healthy

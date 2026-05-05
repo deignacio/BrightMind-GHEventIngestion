@@ -6,7 +6,7 @@ class Repository < ApplicationRecord
   validates :id, presence: true
   validates :full_name, presence: true
   validates :name, presence: true
-  validates :forks_count, presence: true
-  validates :watchers_count, presence: true
-  validates :stargazers_count, presence: true
+  validates :forks_count, presence: true, if: :enriched?
+  validates :watchers_count, presence: true, if: :enriched?
+  validates :stargazers_count, presence: true, if: :enriched?
 end

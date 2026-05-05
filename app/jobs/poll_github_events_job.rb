@@ -8,8 +8,15 @@ class PollGithubEventsJob < ApplicationJob
 
   def perform
     PAGES.times do |i|
-      response = client.get_events(page: i + 1)
-      next if response == :not_modified
+      page = i + 1
+      response = client.get_events(page: page)
+
+      if response == :not_modified
+        Rails.logger.info("PollGithubEventsJob: page #{page} — 304 Not Modified (ETag matched, no new events)")
+        next
+      end
+
+      Rails.logger.info("PollGithubEventsJob: page #{page} — #{response.events.size} PushEvent(s), poll_interval=#{response.poll_interval}s")
 
       response.events.each do |event|
         IngestPushEventJob.perform_later(event)

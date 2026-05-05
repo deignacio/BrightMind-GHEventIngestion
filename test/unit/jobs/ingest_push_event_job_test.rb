@@ -19,6 +19,51 @@ class IngestPushEventJobTest < ActiveSupport::TestCase
     }
   end
 
+  test "creates an unenriched actor stub before enqueuing jobs" do
+    stub_s3_put
+    IngestPushEventJob.perform_now(@raw_event)
+
+    actor = Actor.find(274773156)
+    assert_equal "testuser", actor.login
+    assert_not actor.enriched
+  end
+
+  test "creates an unenriched repository stub before enqueuing jobs" do
+    stub_s3_put
+    IngestPushEventJob.perform_now(@raw_event)
+
+    repo = Repository.find(1220750679)
+    assert_equal "test-repo", repo.name
+    assert_equal "testuser/test-repo", repo.full_name
+    assert_not repo.enriched
+  end
+
+  test "does not downgrade an already-enriched actor when processing a new event for the same actor" do
+    Actor.create!(
+      id: 274773156, login: "testuser",
+      avatar_url: "https://example.com/avatar.png", followers: 50, following: 5,
+      enriched: true
+    )
+
+    stub_s3_put
+    IngestPushEventJob.perform_now(@raw_event)
+
+    assert Actor.where(id: 274773156, enriched: true).exists?
+  end
+
+  test "does not downgrade an already-enriched repository when processing a new event for the same repo" do
+    Repository.create!(
+      id: 1220750679, name: "test-repo", full_name: "testuser/test-repo",
+      forks_count: 3, watchers_count: 10, stargazers_count: 10,
+      enriched: true
+    )
+
+    stub_s3_put
+    IngestPushEventJob.perform_now(@raw_event)
+
+    assert Repository.where(id: 1220750679, enriched: true).exists?
+  end
+
   test "enqueues FetchActorJob with actor_id and login from the event" do
     assert_enqueued_with(job: FetchActorJob, args: [{ actor_id: 274773156, login: "testuser" }]) do
       stub_s3_put
@@ -54,9 +99,7 @@ class IngestPushEventJobTest < ActiveSupport::TestCase
     event_with_date = @raw_event.merge("created_at" => "2026-03-15T12:34:56Z")
 
     s3_called_with_key = nil
-    ::S3_CLIENT.define_singleton_method(:put_object) do |kwargs|
-      s3_called_with_key = kwargs[:key]
-    end
+    ::S3_CLIENT.stubs(:put_object).with { |kwargs| s3_called_with_key = kwargs[:key] }
 
     IngestPushEventJob.perform_now(event_with_date)
 
@@ -67,9 +110,7 @@ class IngestPushEventJobTest < ActiveSupport::TestCase
   # resilience: jobs enqueued even if S3 fails
 
   test "enqueues all downstream jobs even if S3 write fails" do
-    ::S3_CLIENT.define_singleton_method(:put_object) do |_kwargs|
-      raise "S3 error"
-    end
+    ::S3_CLIENT.stubs(:put_object).raises(StandardError, "S3 error")
 
     assert_enqueued_with(job: FetchActorJob, args: [{ actor_id: 274773156, login: "testuser" }]) do
       assert_enqueued_with(job: FetchRepositoryJob, args: [{ repo_id: 1220750679, full_name: "testuser/test-repo" }]) do
@@ -100,6 +141,6 @@ class IngestPushEventJobTest < ActiveSupport::TestCase
   private
 
   def stub_s3_put
-    ::S3_CLIENT.define_singleton_method(:put_object) { |_kwargs| }
+    ::S3_CLIENT.stubs(:put_object)
   end
 end

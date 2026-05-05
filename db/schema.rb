@@ -6,6 +6,7 @@ ActiveRecord::Schema[8.1].define(version: 0) do
     t.string "name"
     t.integer "followers"
     t.integer "following"
+    t.boolean "enriched", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["login"], name: "index_actors_on_login", unique: true
@@ -17,6 +18,7 @@ ActiveRecord::Schema[8.1].define(version: 0) do
     t.integer "forks_count"
     t.integer "watchers_count"
     t.integer "stargazers_count"
+    t.boolean "enriched", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["full_name"], name: "index_repositories_on_full_name", unique: true

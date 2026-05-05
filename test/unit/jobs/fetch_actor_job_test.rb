@@ -1,14 +1,15 @@
 require_relative "../../unit_test_helper"
 
 class FetchActorJobTest < ActiveSupport::TestCase
-  test "does not call GitHub API when actor already exists in the database" do
+  test "does not call GitHub API when actor is already enriched" do
     Actor.create!(
       id: 583231,
       login: "octocat",
       display_login: "octocat",
       avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
       followers: 100,
-      following: 10
+      following: 10,
+      enriched: true
     )
 
     GithubApiClient.any_instance.expects(:get_user).never
@@ -16,7 +17,20 @@ class FetchActorJobTest < ActiveSupport::TestCase
     FetchActorJob.perform_now(actor_id: 583231, login: "octocat")
   end
 
-  test "does not overwrite existing actor record on cache hit" do
+  test "calls GitHub API when actor stub exists but is not yet enriched" do
+    Actor.create!(id: 583231, login: "octocat")
+
+    mock_response = Struct.new(:id, :login, :display_login, :avatar_url, :name, :followers, :following, :created_at, :updated_at).new(
+      583231, "octocat", "octocat", "https://avatars.githubusercontent.com/u/583231?v=4",
+      "The Octocat", 100, 10, "2011-01-25T18:44:36Z", "2022-01-01T19:01:12Z"
+    )
+    GithubApiClient.any_instance.expects(:get_user).once.returns(mock_response)
+    Faraday.stubs(:get).raises(StandardError, "avatar skip")
+
+    FetchActorJob.perform_now(actor_id: 583231, login: "octocat")
+  end
+
+  test "does not overwrite existing enriched actor record on cache hit" do
     original_name = "Original Name"
     actor = Actor.create!(
       id: 583231,
@@ -25,7 +39,8 @@ class FetchActorJobTest < ActiveSupport::TestCase
       avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
       name: original_name,
       followers: 100,
-      following: 10
+      following: 10,
+      enriched: true
     )
 
     GithubApiClient.any_instance.expects(:get_user).never
@@ -95,8 +110,8 @@ class FetchActorJobTest < ActiveSupport::TestCase
     # Should complete without raising
     FetchActorJob.perform_now(actor_id: 583231, login: "octocat")
 
-    # Actor still persisted
-    assert Actor.exists?(583231)
+    # Actor still persisted and enriched
+    assert Actor.where(id: 583231, enriched: true).exists?
   end
 
   test "completes without raising when S3 upload fails" do

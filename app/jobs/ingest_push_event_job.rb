@@ -6,6 +6,11 @@ class IngestPushEventJob < ApplicationJob
     repo    = raw_event["repo"]
     payload = raw_event["payload"]
 
+    Rails.logger.info("IngestPushEventJob: event=#{raw_event["id"]} actor=#{actor["login"]} repo=#{repo["name"]}")
+
+    upsert_actor_stub(actor)
+    upsert_repository_stub(repo)
+
     FetchActorJob.perform_later(actor_id: actor["id"], login: actor["login"])
     FetchRepositoryJob.perform_later(repo_id: repo["id"], full_name: repo["name"])
     SavePushEventJob.perform_later(
@@ -28,6 +33,23 @@ class IngestPushEventJob < ApplicationJob
   end
 
   private
+
+  def upsert_actor_stub(actor)
+    Actor.upsert(
+      { id: actor["id"], login: actor["login"], enriched: false, created_at: Time.current, updated_at: Time.current },
+      unique_by: :id,
+      update_only: [:updated_at]
+    )
+  end
+
+  def upsert_repository_stub(repo)
+    full_name = repo["name"]
+    Repository.upsert(
+      { id: repo["id"], name: full_name.split("/").last, full_name:, enriched: false, created_at: Time.current, updated_at: Time.current },
+      unique_by: :id,
+      update_only: [:updated_at]
+    )
+  end
 
   def s3_key(raw_event)
     date = raw_event["created_at"].split('T').first

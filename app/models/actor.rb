@@ -5,7 +5,7 @@ class Actor < ApplicationRecord
 
   validates :id, presence: true
   validates :login, presence: true
-  validates :avatar_url, presence: true
-  validates :followers, presence: true
-  validates :following, presence: true
+  validates :avatar_url, presence: true, if: :enriched?
+  validates :followers, presence: true, if: :enriched?
+  validates :following, presence: true, if: :enriched?
 end

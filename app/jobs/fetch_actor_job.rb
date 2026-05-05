@@ -5,15 +5,17 @@ class FetchActorJob < ApplicationJob
   retry_on StandardError, wait: :polynomially_longer, attempts: 5
 
   def perform(actor_id:, login:)
-    # Early return if already cached: avoids wasting GitHub API rate limits.
-    # The upsert is idempotent, but fetching is expensive and rate-limited.
-    return if Actor.exists?(actor_id)
+    if Actor.where(id: actor_id, enriched: true).exists?
+      Rails.logger.info("FetchActorJob: actor=#{login} (#{actor_id}) — already enriched, skipping fetch")
+      return
+    end
     fetch_and_upsert_actor(login)
   end
 
   private
 
   def fetch_and_upsert_actor(login)
+    Rails.logger.info("FetchActorJob: fetching actor=#{login} from GitHub API")
     response = client.get_user(login)
     Actor.upsert(
       {
@@ -24,14 +26,16 @@ class FetchActorJob < ApplicationJob
         name: response.name,
         followers: response.followers,
         following: response.following,
+        enriched: true,
         created_at: response.created_at,
         updated_at: response.updated_at
       },
       unique_by: :id
     )
+    Rails.logger.info("FetchActorJob: persisted actor=#{login} (#{response.id})")
     save_avatar(response.id, response.avatar_url)
   rescue => e
-    Rails.logger.error("Failed to save avatar for #{login}: #{e.message}")
+    Rails.logger.error("FetchActorJob: failed to save avatar for actor=#{login} — #{e.message}")
   end
 
   def save_avatar(actor_id, avatar_url)

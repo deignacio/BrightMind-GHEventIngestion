@@ -28,6 +28,9 @@ Rails.application.configure do
   # Change to :null_store to avoid any caching.
   config.cache_store = :memory_store
 
+  # Log to stdout when running in Docker (RAILS_LOG_TO_STDOUT set in docker-compose.yml).
+  config.logger = ActiveSupport::TaggedLogging.logger(STDOUT) if ENV["RAILS_LOG_TO_STDOUT"].present?
+
   # Print deprecation notices to the Rails logger.
   config.active_support.deprecation = :log
 

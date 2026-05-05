@@ -4,23 +4,8 @@ class SavePushEventJobTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
   setup do
-    @actor = Actor.create!(
-      id: 583231,
-      login: "octocat",
-      display_login: "octocat",
-      avatar_url: "https://avatars.githubusercontent.com/u/583231?v=4",
-      followers: 100,
-      following: 10
-    )
-
-    @repo = Repository.create!(
-      id: 1296269,
-      name: "Hello-World",
-      full_name: "octocat/Hello-World",
-      forks_count: 9,
-      watchers_count: 80,
-      stargazers_count: 80
-    )
+    @actor = Actor.create!(id: 583231, login: "octocat")
+    @repo = Repository.create!(id: 1296269, name: "Hello-World", full_name: "octocat/Hello-World")
   end
 
   # happy path
@@ -64,7 +49,7 @@ class SavePushEventJobTest < ActiveSupport::TestCase
     assert_equal "883efe034920928c47fe18598c01249d1a9fdabd", event.before
   end
 
-  # FK retry behavior
+  # FK constraint still enforced — stubs must be created by IngestPushEventJob before SavePushEventJob runs
 
   test "raises validation error when actor does not exist" do
     assert_raises(ActiveRecord::RecordInvalid) do
